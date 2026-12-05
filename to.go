@@ -1,6 +1,5 @@
-// The idea behing this package is to help handle with pointers in very common tasks.
-//
-// It exposes just a single public function [To]
+//go:build !go1.26
+
 package pointer
 
 // To returns a pointer to an object of a given type.
