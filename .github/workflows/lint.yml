@@ -19,6 +19,8 @@ jobs:
         with:
           go-version: stable
       - run: make info go_fix go_vet
+      - name: ensure go fix does not rewrite the code (tests included)
+        run: git diff --exit-code
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
       - name: govulncheck
