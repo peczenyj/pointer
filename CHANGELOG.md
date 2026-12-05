@@ -1,3 +1,17 @@
+## What's Changed in v0.1.0
+* Merge pull request #6 from peczenyj/go1.26-new-builtin
+* fix build tags
+* Created to_go126.go with build constraints for go1.26
+* feat: add go1.26+ implementation using new builtin
+* Merge pull request #5 from peczenyj/alert-autofix-5
+* Potential fix for code scanning alert no. 5: Workflow does not contain permissions
+* Add go:fix inline directive for go 1.26+ by @peczenyj in [#7](https://github.com/peczenyj/pointer/pull/7)
+* update workflow by @peczenyj
+* fix docs by @peczenyj
+* Update CODE_OF_CONDUCT.md by @peczenyj
+
+**Full Changelog**: https://github.com/peczenyj/pointer/compare/v0.0.1...v0.1.0
+
 ## What's Changed in v0.0.1
 * initial commit
 
