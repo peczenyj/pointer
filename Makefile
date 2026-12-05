@@ -1,43 +1,78 @@
-.PHONY: info fmt goimports gofumpt lint go_fix go_vet golangci test coverage clean
+GO            ?= go
+# golangci-lint is the only tool to install (make check-tools tells you what
+# is missing); CI pins the same version.
+GOLANGCI_LINT ?= golangci-lint
+GOLANGCI_LINT_MOD     := github.com/golangci/golangci-lint/v2
+# Keep in sync with the golangci-lint-action version in .github/workflows/ci.yml.
+GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT_INSTALL := https://golangci-lint.run/docs/welcome/install/
+# git-cliff writes CHANGELOG.md from the git history (cliff.toml).
+GIT_CLIFF     ?= git-cliff
+COVERPROFILE  ?= coverage.out
 
-info:
-	go version
+.DEFAULT_GOAL := help
+# Workflow targets (task, ci) chain their steps as prerequisites, which make
+# runs left to right. .NOTPARALLEL keeps that order under make -j: go already
+# builds and tests in parallel on its own.
+.NOTPARALLEL:
+.PHONY: help task ci check-tools check-golangci-lint test cover lint lint-fix fmt fmt-check mod-check tidy changelog changelog-unreleased fix-check clean
 
-fmt: goimports gofumpt
-	$(info === format done)
+help: ## Show available targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-20s %s\n",$$1,$$2}'
 
-goimports:
-	goimports -e -l -w -local github.com/peczenyj/pointer .
+task: tidy lint-fix fmt ci ## Before a commit: tidy, fix, format, then run ci (edits files)
 
-gofumpt:
-	gofumpt -l -w -extra .
+ci: mod-check fmt-check lint fix-check cover ## All checks, read-only: mod-check, fmt-check, lint, fix-check, cover (same as CI)
 
-lint: go.sum go_fix go_vet golangci
-	$(info === lint done)
+check-tools: check-golangci-lint ## Check golangci-lint: missing → error with how to install it; other version → warning
 
-go.mod:
-	go mod tidy
-	go mod verify
+check-golangci-lint:
+	@bash scripts/check-tool.sh GOLANGCI_LINT $(GOLANGCI_LINT) $(GOLANGCI_LINT_MOD) $(GOLANGCI_LINT_VERSION) "$(GOLANGCI_LINT_INSTALL)"
 
-go.sum: go.mod
+test: ## Run all tests with the race detector
+	$(GO) test -race -count=1 ./...
 
-go_fix:
-	go fix ./...
+cover: ## Run tests with a coverage summary
+	$(GO) test -race -covermode=atomic -coverprofile=$(COVERPROFILE) ./...
+	$(GO) tool cover -func=$(COVERPROFILE) | tail -1
 
-go_vet:
-	go vet -all ./...
+lint: check-golangci-lint ## go vet + golangci-lint
+	$(GO) vet ./...
+	$(GOLANGCI_LINT) run ./...
 
-golangci:
-	golangci-lint run ./...
+lint-fix: check-golangci-lint ## go fix + golangci-lint --fix (edits files)
+	$(GO) fix ./...
+	$(GOLANGCI_LINT) run --fix ./...
 
-test:
-	go test -v ./...
+fmt: check-golangci-lint ## Format the code (gofumpt + gci)
+	$(GOLANGCI_LINT) fmt ./...
 
-coverage:
-	export GOEXPERIMENT="nocoverageredesign"
-	go test -v -race -cover -covermode=atomic -coverprofile coverage.out ./...
+fmt-check: check-golangci-lint ## Fail if any file is not formatted
+	$(GOLANGCI_LINT) fmt --diff ./...
 
-clean:
-	rm -f $(BINARY)
-	rm -f coverage.*
-	rm -f .test_report.xml
+mod-check: ## Fail if go.mod/go.sum need tidying (read-only, needs go 1.23+), then verify
+	$(GO) mod tidy -diff
+	$(GO) mod verify
+
+tidy: ## go mod tidy + verify
+	$(GO) mod tidy && $(GO) mod verify
+
+changelog: ## Regenerate CHANGELOG.md from the git history (git-cliff)
+	$(GIT_CLIFF) -o CHANGELOG.md
+
+changelog-unreleased: ## Preview the next release's changelog section (git-cliff)
+	$(GIT_CLIFF) --unreleased
+
+# Extras: targets only this repository has.
+
+# To carries //go:fix inline (to_go126.go): go fix must never rewrite this
+# repository's own code, its tests included.
+fix-check: ## Fail if go fix would rewrite the code (read-only, needs go 1.26+)
+	@out=$$($(GO) fix -diff ./... 2>&1) || { echo "$$out" >&2; exit 1; }; \
+	[ -z "$$out" ] || { echo "$$out"; echo "go fix would rewrite the code: run make lint-fix" >&2; exit 1; }
+
+print-%: # make print-COVERPROFILE: print a variable
+	@echo '$($*)'
+
+clean: ## Remove build artefacts
+	rm -f coverage.out coverage.txt
